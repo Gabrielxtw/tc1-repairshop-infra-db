@@ -1,0 +1,119 @@
+name: Terraform (database)
+
+on:
+  pull_request:
+    branches: [main, homolog]
+  push:
+    branches: [main, homolog]
+  # Learner Lab credentials expire with each lab session, so apply and destroy run on demand;
+  # triggering the workflow is the explicit approval.
+  workflow_dispatch:
+    inputs:
+      action:
+        description: "Terraform action (apply and destroy only from main)"
+        type: choice
+        options: [plan, apply, destroy]
+        default: plan
+
+permissions:
+  contents: read
+
+env:
+  TF_VERSION: "1.16.6"
+  TF_IN_AUTOMATION: "true"
+  TF_INPUT: "false"
+  AWS_REGION: us-east-1
+
+jobs:
+  validate:
+    # Required status check of the main and homolog rulesets: keep this name.
+    name: Validate
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Setup Terraform
+        uses: hashicorp/setup-terraform@v4
+        with:
+          terraform_version: ${{ env.TF_VERSION }}
+          terraform_wrapper: false
+
+      - name: Format
+        run: terraform fmt -check -recursive
+
+      - name: Init without backend
+        run: terraform init -backend=false
+
+      - name: Validate
+        run: terraform validate
+
+  terraform:
+    # Pushes to homolog and main only plan; apply and destroy are started by hand (Run workflow).
+    # The plan reads the tc1-repairshop-infra-k8s state, so that stack must exist.
+    name: Terraform ${{ github.event_name == 'workflow_dispatch' && inputs.action || 'plan' }}
+    if: github.event_name != 'pull_request'
+    needs: validate
+    runs-on: ubuntu-latest
+    concurrency:
+      group: terraform
+      cancel-in-progress: false
+    env:
+      ACTION: ${{ github.event_name == 'workflow_dispatch' && inputs.action || 'plan' }}
+    steps:
+      # homolog and prod share this single infrastructure, so only main may change it.
+      - name: Allow apply and destroy only from main
+        if: env.ACTION != 'plan' && github.ref != 'refs/heads/main'
+        run: |
+          echo "::error::'$ACTION' runs only from main; other branches can only plan."
+          exit 1
+
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Setup Terraform
+        uses: hashicorp/setup-terraform@v4
+        with:
+          terraform_version: ${{ env.TF_VERSION }}
+          terraform_wrapper: false
+
+      - name: Configure AWS credentials (Learner Lab session)
+        uses: aws-actions/configure-aws-credentials@v6
+        with:
+          aws-region: ${{ env.AWS_REGION }}
+          aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          aws-session-token: ${{ secrets.AWS_SESSION_TOKEN }}
+
+      # Learner Lab does not let Terraform manage S3 buckets, so the state bucket is created here,
+      # once per AWS account (each lab is a different account).
+      - name: Ensure the Terraform state bucket exists
+        run: |
+          BUCKET="tc1-repairshop-tfstate-$(aws sts get-caller-identity --query Account --output text)"
+          if ! aws s3api head-bucket --bucket "$BUCKET" 2>/dev/null; then
+            aws s3api create-bucket --bucket "$BUCKET" --region us-east-1
+            aws s3api wait bucket-exists --bucket "$BUCKET"
+          fi
+          aws s3api put-bucket-versioning --bucket "$BUCKET" --versioning-configuration Status=Enabled \
+            || echo "::warning::Could not enable versioning on $BUCKET"
+          echo "TF_STATE_BUCKET=$BUCKET" >> "$GITHUB_ENV"
+
+      - name: Init
+        run: terraform init -backend-config="bucket=$TF_STATE_BUCKET"
+
+      - name: Plan
+        run: |
+          if [ "$ACTION" = "destroy" ]; then
+            terraform plan -destroy -out=tfplan
+          else
+            terraform plan -out=tfplan
+          fi
+
+      - name: Apply
+        if: env.ACTION != 'plan'
+        run: terraform apply tfplan
+
+      # The connection strings are sensitive and stay masked; only the SSM names are shown.
+      - name: Outputs
+        if: env.ACTION == 'apply'
+        run: terraform output
