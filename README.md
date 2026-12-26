@@ -118,6 +118,7 @@ mesma conta. Os comandos rodam em bash (Git Bash no Windows), na raiz deste repo
 | Evento | O que roda |
 |---|---|
 | Pull request para `main` ou `homolog` | **Validate**: `fmt`, `init` e `validate`, sem credenciais AWS |
+| Pull request para `main` | **Only homolog into main** (`branch-policy.yml`): só aceita PRs vindos da `homolog` |
 | Push em `homolog` ou `main` | Validate e `terraform plan` (precisa do infra-k8s aplicado) |
 | *Run workflow* (manual) | `plan`, `apply` ou `destroy`; `apply` e `destroy` só a partir da `main` |
 

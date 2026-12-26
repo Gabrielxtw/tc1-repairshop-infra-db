@@ -1,0 +1,24 @@
+name: Branch policy
+
+on:
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  only-homolog:
+    # Required status check of the main ruleset: keep this name.
+    name: Only homolog into main
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check the source branch
+        env:
+          # Passed through env, never inlined: branch names are user input.
+          SOURCE_BRANCH: ${{ github.head_ref }}
+        run: |
+          if [ "$SOURCE_BRANCH" != "homolog" ]; then
+            echo "::error::Pull requests into main must come from homolog, not '$SOURCE_BRANCH'."
+            exit 1
+          fi
