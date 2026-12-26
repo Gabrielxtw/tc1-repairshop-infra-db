@@ -119,7 +119,8 @@ mesma conta. Os comandos rodam em bash (Git Bash no Windows), na raiz deste repo
 |---|---|
 | Pull request para `main` ou `homolog` | **Validate**: `fmt`, `init` e `validate`, sem credenciais AWS |
 | Pull request para `main` | **Only homolog into main** (`branch-policy.yml`): só aceita PRs vindos da `homolog` |
-| Push em `homolog` ou `main` | Validate e `terraform plan` (precisa do infra-k8s aplicado) |
+| Push em `homolog` | Validate e `terraform plan` (precisa do infra-k8s aplicado) |
+| Push em `main` (merge de PR da `homolog`) | Validate e `terraform apply` |
 | *Run workflow* (manual) | `plan`, `apply` ou `destroy`; `apply` e `destroy` só a partir da `main` |
 
 Secrets do repositório: `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` e `AWS_SESSION_TOKEN`,

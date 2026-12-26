@@ -49,9 +49,9 @@ jobs:
         run: terraform validate
 
   terraform:
-    # Pushes to homolog and main only plan; apply and destroy are started by hand (Run workflow).
+    # Pushes to homolog plan and pushes to main apply; Run workflow can also plan, apply or destroy.
     # The plan reads the tc1-repairshop-infra-k8s state, so that stack must exist.
-    name: Terraform ${{ github.event_name == 'workflow_dispatch' && inputs.action || 'plan' }}
+    name: Terraform ${{ github.event_name == 'workflow_dispatch' && inputs.action || github.event_name == 'push' && github.ref == 'refs/heads/main' && 'apply' || 'plan' }}
     if: github.event_name != 'pull_request'
     needs: validate
     runs-on: ubuntu-latest
@@ -59,7 +59,7 @@ jobs:
       group: terraform
       cancel-in-progress: false
     env:
-      ACTION: ${{ github.event_name == 'workflow_dispatch' && inputs.action || 'plan' }}
+      ACTION: ${{ github.event_name == 'workflow_dispatch' && inputs.action || github.event_name == 'push' && github.ref == 'refs/heads/main' && 'apply' || 'plan' }}
     steps:
       # homolog and prod share this single infrastructure, so only main may change it.
       - name: Allow apply and destroy only from main
